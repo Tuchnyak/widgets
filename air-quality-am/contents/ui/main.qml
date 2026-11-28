@@ -21,10 +21,11 @@ PlasmoidItem {
         "'- shengavit' '- erebuni' > \"$f\"; }; " +
         "sed -n 's/^[[:space:]]*>>>[[:space:]]*//p' \"$f\" | head -n 1 | sed 's/[[:space:]]*$//'"
 
-    // slug is validated in applyConfig, so it is safe inside a shell command
+    // slug is validated in applyConfig, so it is safe inside a shell command;
+    // the trailing comment makes a new command, which runs at once
     function fetchCommand(slug) {
         return "curl -sS --max-time 15 -A 'air-quality-am-plasmoid/0.1' -w '\\n%{http_code}' " +
-               "https://airquality.am/ru/air-quality-app/v1/region/" + slug + ".json"
+               "https://airquality.am/ru/air-quality-app/v1/region/" + slug + ".json # " + generation
     }
 
     // US AQI categories, names as on airquality.am; ink is the readable digit color
@@ -38,6 +39,7 @@ PlasmoidItem {
     ]
 
     property string slug: ""
+    property int generation: 0
     property string configError: ""
     // null or {title, aqi, pm25, pm10, measured}
     property var reading: null
@@ -52,6 +54,9 @@ PlasmoidItem {
     readonly property color badgeColor: gray || !level ? Qt.alpha(Kirigami.Theme.textColor, 0.2) : level.color
     readonly property color inkColor: gray || !level ? Kirigami.Theme.textColor : level.ink
     readonly property string label: reading ? reading.aqi : "–"
+
+    // e.g. after suspend: do not wait for the timer; fires once, not while it stays stale
+    onStaleChanged: if (stale) generation++
 
     function applyConfig(name) {
         let next = ""
@@ -114,7 +119,7 @@ PlasmoidItem {
     Plasma5Support.DataSource {
         engine: "executable"
         connectedSources: root.slug ? [root.fetchCommand(root.slug)] : []
-        interval: 600000 // 10 minutes
+        interval: root.failed ? 60000 : 600000 // retry in 1 minute, otherwise every 10
         onNewData: (source, data) => {
             // a late reply for the previous place is ignored
             if (source !== root.fetchCommand(root.slug)) return
